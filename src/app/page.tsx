@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { 
   Database, Search, Settings, RotateCcw, BarChart3, 
   Trash2, Edit, Eye, MoreHorizontal, ChevronLeft, ChevronRight,
@@ -654,6 +654,19 @@ export default function Home() {
     return selectedClassData?.properties || [];
   };
 
+  const propertyColumns = useMemo(() => {
+    const selectedClassData = classes.find((cls) => cls.class === selectedClass);
+    const classProps = (selectedClassData?.properties || []).map((prop) => prop.name);
+    if (classProps.length > 0) {
+      return classProps;
+    }
+    const keys = new Set<string>();
+    objects.forEach((obj) => {
+      Object.keys(obj.properties || {}).forEach((key) => keys.add(key));
+    });
+    return Array.from(keys);
+  }, [classes, selectedClass, objects]);
+
   const toggleObjectSelection = (objectId: string) => {
     const newSelection = new Set(selectedObjects);
     if (newSelection.has(objectId)) {
@@ -677,6 +690,26 @@ export default function Home() {
       .join('\n');
     
     return formatted || 'Empty object';
+  };
+
+  const getCellText = (value: unknown) => {
+    let text = '';
+    if (value === null || value === undefined) {
+      text = '';
+    } else if (typeof value === 'string') {
+      text = value;
+    } else if (typeof value === 'number' || typeof value === 'boolean') {
+      text = String(value);
+    } else {
+      try {
+        text = JSON.stringify(value);
+      } catch {
+        text = String(value);
+      }
+    }
+
+    const trimmed = text.length > 160 ? `${text.slice(0, 160)}...` : text;
+    return { text, trimmed };
   };
 
   const highlightSearchText = (text: string, searchTerm: string): React.JSX.Element => {
@@ -1021,7 +1054,11 @@ export default function Home() {
                                     />
                                   </TableHead>
                                   <TableHead className="w-32">ID</TableHead>
-                                  <TableHead>Properties</TableHead>
+                                  {propertyColumns.map((prop) => (
+                                    <TableHead key={prop} className="min-w-40">
+                                      {prop}
+                                    </TableHead>
+                                  ))}
                                   <TableHead className="w-32">Actions</TableHead>
                                 </TableRow>
                               </TableHeader>
@@ -1038,16 +1075,19 @@ export default function Home() {
                                     <TableCell className="font-mono text-xs">
                                       {obj.id?.slice(0, 8)}...
                                     </TableCell>
-                                    <TableCell>
-                                      <div className="text-xs bg-muted p-2 rounded w-full">
-                                        <pre className="whitespace-pre-wrap text-xs break-all">
-                                          {searchQuery ? 
-                                            highlightSearchText(formatObjectProperties(obj.properties), searchQuery) :
-                                            formatObjectProperties(obj.properties)
-                                          }
-                                        </pre>
-                                      </div>
-                                    </TableCell>
+                                    {propertyColumns.map((prop) => {
+                                      const { text, trimmed } = getCellText(obj.properties?.[prop]);
+                                      const display = trimmed || '—';
+                                      return (
+                                        <TableCell key={`${obj.id}-${prop}`} className="max-w-[240px]">
+                                          <div className="text-xs truncate" title={text}>
+                                            {searchQuery && trimmed
+                                              ? highlightSearchText(display, searchQuery)
+                                              : display}
+                                          </div>
+                                        </TableCell>
+                                      );
+                                    })}
                                     <TableCell>
                                       <div className="flex space-x-1">
                                         <Button 
