@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { weaviateService } from '@/lib/weaviate';
+import { getWeaviateServiceFromRequest } from '@/lib/db-server';
 
 export async function DELETE(
   request: Request,
@@ -7,7 +7,13 @@ export async function DELETE(
 ) {
   try {
     const { className } = await params;
-    await weaviateService.deleteClass(className);
+    const { service, hasConfig } = getWeaviateServiceFromRequest(request);
+
+    if (!hasConfig) {
+      return NextResponse.json({ success: false, error: 'Database configuration required' }, { status: 400 });
+    }
+
+    await service.deleteClass(className);
     return NextResponse.json({ success: true });
   } catch (error) {
     console.error('Error deleting class:', error);

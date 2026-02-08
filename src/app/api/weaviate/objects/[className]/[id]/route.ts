@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { weaviateService } from '@/lib/weaviate';
+import { getWeaviateServiceFromRequest } from '@/lib/db-server';
 
 export async function PUT(
   request: Request,
@@ -8,7 +8,13 @@ export async function PUT(
   try {
     const { className, id } = await params;
     const body = await request.json();
-    const result = await weaviateService.updateObject(id, className, body.properties);
+    const { service, hasConfig } = getWeaviateServiceFromRequest(request);
+
+    if (!hasConfig) {
+      return NextResponse.json({ success: false, error: 'Database configuration required' }, { status: 400 });
+    }
+
+    const result = await service.updateObject(id, className, body.properties);
     return NextResponse.json({ success: true, result });
   } catch (error) {
     console.error('Error updating object:', error);
@@ -22,7 +28,13 @@ export async function DELETE(
 ) {
   try {
     const { className, id } = await params;
-    await weaviateService.deleteObject(id, className);
+    const { service, hasConfig } = getWeaviateServiceFromRequest(request);
+
+    if (!hasConfig) {
+      return NextResponse.json({ success: false, error: 'Database configuration required' }, { status: 400 });
+    }
+
+    await service.deleteObject(id, className);
     return NextResponse.json({ success: true });
   } catch (error) {
     console.error('Error deleting object:', error);

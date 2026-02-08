@@ -1,13 +1,17 @@
 import { NextResponse } from 'next/server';
-import { weaviateService } from '@/lib/weaviate';
-import { qdrantService } from '@/lib/qdrant';
-import { getCurrentDbType } from '@/lib/db';
+import { getDbServiceFromRequest } from '@/lib/db-server';
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
-    const dbType = getCurrentDbType();
-    const service = dbType === 'qdrant' ? qdrantService : weaviateService;
-    
+    const { service, hasConfig } = getDbServiceFromRequest(request);
+
+    if (!hasConfig) {
+      return NextResponse.json(
+        { stats: null, error: 'Database configuration required' },
+        { status: 400 }
+      );
+    }
+
     const stats = await service.getDatabaseStats();
     return NextResponse.json({ stats });
   } catch (error) {

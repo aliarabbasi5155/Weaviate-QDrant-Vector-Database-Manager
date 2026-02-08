@@ -45,21 +45,8 @@ Vector DB Manager provides a comprehensive dashboard for managing vector databas
    npm install
    ```
 
-3. **Configure environment variables**
-   Create a `.env.local` file in the root directory:
-
-   ```env
-   # For Weaviate
-   WEAVIATE_URL=http://localhost:8080
-   WEAVIATE_API_KEY=your-api-key-here
-
-   # For Qdrant
-   QDRANT_URL=http://localhost:6333
-   QDRANT_API_KEY=your-api-key-here
-
-   # Default database type (optional)
-   DATABASE_TYPE=weaviate
-   ```
+3. **Configure database connections**
+   On first launch, you’ll be prompted to enter your Weaviate and Qdrant connection settings. These are saved in your browser and can be updated later in **Settings**.
 
 4. **Run the development server**
 
@@ -77,12 +64,28 @@ npm run build
 npm start
 ```
 
+## Docker
+
+### Build
+
+```bash
+docker build -t vector-db-manager .
+```
+
+### Run
+
+```bash
+docker run --rm -p 4000:4000 \
+  -e WEAVIATE_URL=http://localhost:8080 \
+  -e WEAVIATE_API_KEY=your-api-key-here \
+  -e QDRANT_URL=http://localhost:6333 \
+  -e QDRANT_API_KEY=your-api-key-here \
+  -e DATABASE_TYPE=weaviate \
+  vector-db-manager
+```
+
+The container listens on port `4000` by default.
+
 ## Environment Variables
 
-| Variable           | Description                                    | Default                 |
-| ------------------ | ---------------------------------------------- | ----------------------- |
-| `WEAVIATE_URL`     | Weaviate instance URL                          | `http://localhost:8080` |
-| `WEAVIATE_API_KEY` | Weaviate API key (if authentication enabled)   | -                       |
-| `QDRANT_URL`       | Qdrant instance URL                            | `http://localhost:6333` |
-| `QDRANT_API_KEY`   | Qdrant API key (if authentication enabled)     | -                       |
-| `DATABASE_TYPE`    | Default database type (`weaviate` or `qdrant`) | `weaviate`              |
+No environment variables are required. Connection settings are managed in the UI and stored locally in your browser.

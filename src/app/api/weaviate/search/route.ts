@@ -1,7 +1,5 @@
 import { NextResponse } from 'next/server';
-import { weaviateService } from '@/lib/weaviate';
-import { qdrantService } from '@/lib/qdrant';
-import { getCurrentDbType } from '@/lib/db';
+import { getDbServiceFromRequest } from '@/lib/db-server';
 
 export async function POST(request: Request) {
   try {
@@ -12,12 +10,15 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'className and query are required' }, { status: 400 });
     }
 
-    const dbType = getCurrentDbType();
-    const service = dbType === 'qdrant' ? qdrantService : weaviateService;
+    const { service, config, hasConfig } = getDbServiceFromRequest(request);
+
+    if (!hasConfig) {
+      return NextResponse.json({ results: [], error: 'Database configuration required' }, { status: 400 });
+    }
 
     // For text search, convert to vector search for Qdrant if needed
     let results;
-    if (dbType === 'qdrant') {
+    if (config.dbType === 'qdrant') {
       // For now, we'll just return empty results for Qdrant text search
       // In a real implementation, you'd convert text to vectors using an embedding model
       results = [];

@@ -1,3 +1,10 @@
+export interface QdrantConfig {
+  url: string;
+  apiKey?: string;
+  username?: string;
+  password?: string;
+}
+
 interface QdrantCollection {
   name: string;
 }
@@ -10,10 +17,14 @@ interface QdrantPoint {
 class QdrantService {
   private baseUrl: string;
   private apiKey: string | undefined;
+  private username: string | undefined;
+  private password: string | undefined;
 
-  constructor() {
-    this.baseUrl = process.env.QDRANT_URL || 'http://localhost:6333';
-    this.apiKey = process.env.QDRANT_API_KEY;
+  constructor(config: QdrantConfig) {
+    this.baseUrl = (config.url || 'http://localhost:6333').trim().replace(/\/+$/, '');
+    this.apiKey = config.apiKey;
+    this.username = config.username;
+    this.password = config.password;
   }
 
   private async makeRequest(endpoint: string, options: RequestInit = {}) {
@@ -25,6 +36,10 @@ class QdrantService {
 
     if (this.apiKey) {
       headers['api-key'] = this.apiKey;
+    }
+    if (this.username && this.password) {
+      const token = Buffer.from(`${this.username}:${this.password}`).toString('base64');
+      headers['Authorization'] = `Basic ${token}`;
     }
 
     const response = await fetch(url, {
@@ -416,4 +431,6 @@ class QdrantService {
   }
 }
 
-export const qdrantService = new QdrantService();
+export function createQdrantService(config: QdrantConfig) {
+  return new QdrantService(config);
+}

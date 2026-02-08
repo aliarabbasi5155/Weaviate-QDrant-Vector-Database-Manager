@@ -1,26 +1,65 @@
 import weaviate, { WeaviateClient, ApiKey } from 'weaviate-ts-client';
 
+export interface WeaviateConfig {
+  url: string;
+  apiKey?: string;
+  username?: string;
+  password?: string;
+}
+
 class WeaviateService {
   private client: WeaviateClient;
+  private baseUrl: string;
+  private apiKey?: string;
+  private username?: string;
+  private password?: string;
 
-  constructor() {
-    const url = process.env.WEAVIATE_URL || 'http://localhost:8080';
-    
+  constructor(config: WeaviateConfig) {
+    const inputUrl = (config.url || 'http://localhost:8080').trim();
+
     // Parse the URL to handle cases where /v1 is already included
-    let cleanUrl = url;
-    if (url.endsWith('/v1')) {
-      cleanUrl = url.slice(0, -3);
+    let cleanUrl = inputUrl.endsWith('/v1') ? inputUrl.slice(0, -3) : inputUrl;
+    cleanUrl = cleanUrl.replace(/\/+$/, '');
+
+    this.baseUrl = cleanUrl;
+    this.apiKey = config.apiKey;
+    this.username = config.username;
+    this.password = config.password;
+
+    const headers: Record<string, string> = {};
+    if (!this.apiKey && this.username && this.password) {
+      const token = Buffer.from(`${this.username}:${this.password}`).toString('base64');
+      headers.Authorization = `Basic ${token}`;
     }
-    
-    const config = {
+
+    const clientConfig = {
       scheme: cleanUrl.startsWith('https') ? 'https' : 'http',
       host: cleanUrl.replace(/https?:\/\//, ''),
-      ...(process.env.WEAVIATE_API_KEY && { 
-        apiKey: new ApiKey(process.env.WEAVIATE_API_KEY) 
+      headers,
+      ...(this.apiKey && { 
+        apiKey: new ApiKey(this.apiKey) 
       })
     };
 
-    this.client = weaviate.client(config);
+    this.client = weaviate.client(clientConfig);
+  }
+
+  private getV1Url() {
+    const base = this.baseUrl.replace(/\/+$/, '');
+    return base.endsWith('/v1') ? base : `${base}/v1`;
+  }
+
+  private buildHeaders() {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json'
+    };
+    if (this.apiKey) {
+      headers['Authorization'] = `Bearer ${this.apiKey}`;
+    } else if (this.username && this.password) {
+      const token = Buffer.from(`${this.username}:${this.password}`).toString('base64');
+      headers['Authorization'] = `Basic ${token}`;
+    }
+    return headers;
   }
 
   async getSchema() {
@@ -287,20 +326,10 @@ class WeaviateService {
   async getClusterNodes() {
     try {
       // Make raw HTTP request to nodes endpoint
-      const url = process.env.WEAVIATE_URL || 'http://localhost:8080';
-      const cleanUrl = url.endsWith('/v1') ? url : `${url}/v1`;
-      
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/json'
-      };
-      
-      if (process.env.WEAVIATE_API_KEY) {
-        headers['Authorization'] = `Bearer ${process.env.WEAVIATE_API_KEY}`;
-      }
+      const baseUrl = this.getV1Url();
+      const headers = this.buildHeaders();
 
-      const response = await fetch(`${cleanUrl}/nodes?output=verbose`, {
-        headers
-      });
+      const response = await fetch(`${baseUrl}/nodes?output=verbose`, { headers });
       
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}: ${response.statusText}`);
@@ -315,20 +344,10 @@ class WeaviateService {
 
   async getClusterStatistics() {
     try {
-      const url = process.env.WEAVIATE_URL || 'http://localhost:8080';
-      const cleanUrl = url.endsWith('/v1') ? url : `${url}/v1`;
-      
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/json'
-      };
-      
-      if (process.env.WEAVIATE_API_KEY) {
-        headers['Authorization'] = `Bearer ${process.env.WEAVIATE_API_KEY}`;
-      }
+      const baseUrl = this.getV1Url();
+      const headers = this.buildHeaders();
 
-      const response = await fetch(`${cleanUrl}/cluster/statistics`, {
-        headers
-      });
+      const response = await fetch(`${baseUrl}/cluster/statistics`, { headers });
       
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}: ${response.statusText}`);
@@ -439,4 +458,6 @@ class WeaviateService {
   }
 }
 
-export const weaviateService = new WeaviateService();
+export function createWeaviateService(config: WeaviateConfig) {
+  return new WeaviateService(config);
+}

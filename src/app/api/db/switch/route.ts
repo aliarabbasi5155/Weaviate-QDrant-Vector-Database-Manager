@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { DB_COOKIE_KEYS } from '@/lib/db-config';
 
 export async function POST(request: NextRequest) {
   try {
     const { dbType } = await request.json();
-    
+
     if (!['weaviate', 'qdrant'].includes(dbType)) {
       return NextResponse.json(
         { error: 'Invalid database type. Must be "weaviate" or "qdrant"' },
@@ -13,14 +14,14 @@ export async function POST(request: NextRequest) {
 
     // Store the selection in a way that persists across requests
     // For now, we'll use a simple approach with response headers
-    const response = NextResponse.json({ 
-      success: true, 
+    const response = NextResponse.json({
+      success: true,
       dbType,
-      message: `Switched to ${dbType} database` 
+      message: `Switched to ${dbType} database`
     });
     
     // Set a cookie to persist the database selection
-    response.cookies.set('db-type', dbType, {
+    response.cookies.set(DB_COOKIE_KEYS.dbType, dbType, {
       httpOnly: false,
       secure: process.env.NODE_ENV === 'production',
       sameSite: 'lax',

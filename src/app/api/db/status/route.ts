@@ -1,30 +1,36 @@
-import { dbService } from '@/lib/db';
 import { NextResponse } from 'next/server';
-import { RequestWithCookies, DatabaseStatusResponse } from '@/types';
+import { DatabaseStatusResponse } from '@/types';
+import { getDbServiceFromRequest } from '@/lib/db-server';
 
 export async function GET(request: Request) {
   try {
-    // Get database type from cookie or environment
-    const cookies = (request as RequestWithCookies).cookies;
-    const dbTypeCookie = cookies.get('db-type')?.value;
-    const dbType = dbTypeCookie && ['weaviate', 'qdrant'].includes(dbTypeCookie) 
-      ? dbTypeCookie 
-      : (process.env.DATABASE_TYPE || 'weaviate');
-    
-    const connected = await dbService.checkConnection();
+    const { service, config, hasConfig } = getDbServiceFromRequest(request);
+
+    if (!hasConfig) {
+      const response: DatabaseStatusResponse & { configured: boolean } = {
+        dbType: config.dbType,
+        connected: false,
+        configured: false,
+        timestamp: new Date().toISOString(),
+        error: 'Database configuration required'
+      };
+      return NextResponse.json(response);
+    }
+
+    const connected = await service.checkConnection();
     const response: DatabaseStatusResponse = { 
-      dbType, 
+      dbType: config.dbType, 
       connected,
       timestamp: new Date().toISOString()
     };
-    return NextResponse.json(response);
+    return NextResponse.json({ ...response, configured: true });
   } catch {
     const response: DatabaseStatusResponse = { 
-      dbType: process.env.DATABASE_TYPE || 'weaviate', 
+      dbType: 'weaviate', 
       connected: false,
       error: 'Failed to check connection',
       timestamp: new Date().toISOString()
     };
-    return NextResponse.json(response);
+    return NextResponse.json({ ...response, configured: false });
   }
 }

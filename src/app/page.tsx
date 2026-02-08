@@ -7,7 +7,7 @@ import {
   ChevronsLeft, ChevronsRight, Maximize2, Activity, Server,
   CheckCircle, AlertCircle, XCircle, Clock, Zap, Sun, Moon, Monitor
 } from 'lucide-react';
-import { getCurrentDbType } from '@/lib/db';
+import { DEFAULT_DB_CONFIG, type DbConfig, type DbType } from '@/lib/db-config';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -57,19 +57,282 @@ export default function Home() {
   const [theme, setTheme] = useState('system');
   const [autoRefresh, setAutoRefresh] = useState(false);
   const [refreshInterval, setRefreshInterval] = useState(30);
-  const [dbType, setDbType] = useState('weaviate');
-  const [isDbSwitching, setIsDbSwitching] = useState(false);
+  const [dbType, setDbType] = useState<DbType>('weaviate');
+  const [config, setConfig] = useState<DbConfig>(DEFAULT_DB_CONFIG);
+  const [draftConfig, setDraftConfig] = useState<DbConfig>(DEFAULT_DB_CONFIG);
+  const [isConfigReady, setIsConfigReady] = useState(false);
+  const [isConfigLoading, setIsConfigLoading] = useState(true);
+  const [isSavingConfig, setIsSavingConfig] = useState(false);
+  const [configError, setConfigError] = useState<string | null>(null);
+
+  const parseBrowserCookies = (cookieString: string) => {
+    const cookies: Record<string, string> = {};
+    cookieString.split(';').forEach((part) => {
+      const trimmed = part.trim();
+      if (!trimmed) return;
+      const [rawKey, ...rest] = trimmed.split('=');
+      if (!rawKey) return;
+      cookies[decodeURIComponent(rawKey)] = decodeURIComponent(rest.join('='));
+    });
+    return cookies;
+  };
+
+  const loadConfigFromStorage = (): DbConfig | null => {
+    if (typeof window === 'undefined') return null;
+
+    const stored = localStorage.getItem('db-config');
+    if (stored) {
+      try {
+        const parsed = JSON.parse(stored) as Partial<DbConfig>;
+        return {
+          ...DEFAULT_DB_CONFIG,
+          ...parsed,
+          weaviateApiKey: parsed.weaviateApiKey ?? DEFAULT_DB_CONFIG.weaviateApiKey,
+          weaviateUsername: parsed.weaviateUsername ?? DEFAULT_DB_CONFIG.weaviateUsername,
+          weaviatePassword: parsed.weaviatePassword ?? DEFAULT_DB_CONFIG.weaviatePassword,
+          qdrantApiKey: parsed.qdrantApiKey ?? DEFAULT_DB_CONFIG.qdrantApiKey,
+          qdrantUsername: parsed.qdrantUsername ?? DEFAULT_DB_CONFIG.qdrantUsername,
+          qdrantPassword: parsed.qdrantPassword ?? DEFAULT_DB_CONFIG.qdrantPassword
+        };
+      } catch {
+        // ignore malformed config
+      }
+    }
+
+    const cookies = parseBrowserCookies(document.cookie);
+    if (cookies['db-type'] || cookies['weaviate-url'] || cookies['qdrant-url']) {
+      return {
+        dbType: cookies['db-type'] === 'qdrant' ? 'qdrant' : 'weaviate',
+        weaviateUrl: cookies['weaviate-url'] || DEFAULT_DB_CONFIG.weaviateUrl,
+        weaviateApiKey: cookies['weaviate-api-key'] || '',
+        weaviateUsername: cookies['weaviate-username'] || '',
+        weaviatePassword: cookies['weaviate-password'] || '',
+        qdrantUrl: cookies['qdrant-url'] || DEFAULT_DB_CONFIG.qdrantUrl,
+        qdrantApiKey: cookies['qdrant-api-key'] || '',
+        qdrantUsername: cookies['qdrant-username'] || '',
+        qdrantPassword: cookies['qdrant-password'] || ''
+      };
+    }
+
+    return null;
+  };
+
+  const persistConfig = (nextConfig: DbConfig) => {
+    localStorage.setItem('db-config', JSON.stringify(nextConfig));
+    localStorage.setItem('db-type', nextConfig.dbType);
+  };
+
+  const syncConfigToServer = async (nextConfig: DbConfig) => {
+    try {
+      const response = await fetch('/api/db/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(nextConfig)
+      });
+      return response.ok;
+    } catch {
+      return false;
+    }
+  };
+
+  const saveConfig = async (nextConfig: DbConfig) => {
+    if (nextConfig.dbType === 'weaviate' && !nextConfig.weaviateUrl.trim()) {
+      setConfigError('Weaviate URL is required.');
+      return false;
+    }
+    if (nextConfig.dbType === 'qdrant' && !nextConfig.qdrantUrl.trim()) {
+      setConfigError('Qdrant URL is required.');
+      return false;
+    }
+
+    const wasReady = isConfigReady;
+    const shouldRefresh =
+      nextConfig.dbType !== config.dbType ||
+      nextConfig.weaviateUrl !== config.weaviateUrl ||
+      nextConfig.weaviateApiKey !== config.weaviateApiKey ||
+      nextConfig.weaviateUsername !== config.weaviateUsername ||
+      nextConfig.weaviatePassword !== config.weaviatePassword ||
+      nextConfig.qdrantUrl !== config.qdrantUrl ||
+      nextConfig.qdrantApiKey !== config.qdrantApiKey ||
+      nextConfig.qdrantUsername !== config.qdrantUsername ||
+      nextConfig.qdrantPassword !== config.qdrantPassword;
+
+    setIsSavingConfig(true);
+    setConfigError(null);
+
+    const ok = await syncConfigToServer(nextConfig);
+    if (!ok) {
+      setIsSavingConfig(false);
+      setConfigError('Failed to save configuration. Please try again.');
+      return false;
+    }
+
+    persistConfig(nextConfig);
+    setConfig(nextConfig);
+    setDraftConfig(nextConfig);
+    setDbType(nextConfig.dbType);
+    setIsConfigReady(true);
+    if (shouldRefresh && wasReady) {
+      setClasses([]);
+      setObjects([]);
+      setSelectedClass('');
+      setStats(null);
+      await checkConnection();
+      await fetchClasses();
+      await fetchStats();
+    }
+    setIsSavingConfig(false);
+    return true;
+  };
+
+  const handleConfigFieldChange = <K extends keyof DbConfig,>(field: K, value: DbConfig[K]) => {
+    setConfigError(null);
+    setDraftConfig((prev) => ({ ...prev, [field]: value }));
+  };
+
+  const renderConnectionForm = (submitLabel: string) => (
+    <div className="space-y-3">
+      <div>
+        <Label className="text-xs text-muted-foreground">Database Type</Label>
+        <div className="grid grid-cols-2 gap-2 mt-2">
+          <Button
+            variant={draftConfig.dbType === 'weaviate' ? 'default' : 'outline'}
+            size="sm"
+            onClick={() => handleConfigFieldChange('dbType', 'weaviate')}
+            className="flex items-center space-x-2"
+          >
+            <Database className="h-4 w-4" />
+            <span>Weaviate</span>
+          </Button>
+          <Button
+            variant={draftConfig.dbType === 'qdrant' ? 'default' : 'outline'}
+            size="sm"
+            onClick={() => handleConfigFieldChange('dbType', 'qdrant')}
+            className="flex items-center space-x-2"
+          >
+            <Server className="h-4 w-4" />
+            <span>Qdrant</span>
+          </Button>
+        </div>
+      </div>
+
+      {draftConfig.dbType === 'weaviate' ? (
+        <>
+          <div>
+            <Label className="text-xs text-muted-foreground">Weaviate URL</Label>
+            <Input
+              value={draftConfig.weaviateUrl}
+              onChange={(e) => handleConfigFieldChange('weaviateUrl', e.target.value)}
+              placeholder="http://localhost:8080"
+            />
+          </div>
+          <div>
+            <Label className="text-xs text-muted-foreground">Weaviate API Key (optional)</Label>
+            <Input
+              type="password"
+              value={draftConfig.weaviateApiKey || ''}
+              onChange={(e) => handleConfigFieldChange('weaviateApiKey', e.target.value)}
+              placeholder="Enter API key if required"
+            />
+          </div>
+          <div>
+            <Label className="text-xs text-muted-foreground">Weaviate Username (optional)</Label>
+            <Input
+              value={draftConfig.weaviateUsername || ''}
+              onChange={(e) => handleConfigFieldChange('weaviateUsername', e.target.value)}
+              placeholder="Username"
+            />
+          </div>
+          <div>
+            <Label className="text-xs text-muted-foreground">Weaviate Password (optional)</Label>
+            <Input
+              type="password"
+              value={draftConfig.weaviatePassword || ''}
+              onChange={(e) => handleConfigFieldChange('weaviatePassword', e.target.value)}
+              placeholder="Password"
+            />
+          </div>
+        </>
+      ) : (
+        <>
+          <div>
+            <Label className="text-xs text-muted-foreground">Qdrant URL</Label>
+            <Input
+              value={draftConfig.qdrantUrl}
+              onChange={(e) => handleConfigFieldChange('qdrantUrl', e.target.value)}
+              placeholder="http://localhost:6333"
+            />
+          </div>
+          <div>
+            <Label className="text-xs text-muted-foreground">Qdrant API Key (optional)</Label>
+            <Input
+              type="password"
+              value={draftConfig.qdrantApiKey || ''}
+              onChange={(e) => handleConfigFieldChange('qdrantApiKey', e.target.value)}
+              placeholder="Enter API key if required"
+            />
+          </div>
+          <div>
+            <Label className="text-xs text-muted-foreground">Qdrant Username (optional)</Label>
+            <Input
+              value={draftConfig.qdrantUsername || ''}
+              onChange={(e) => handleConfigFieldChange('qdrantUsername', e.target.value)}
+              placeholder="Username"
+            />
+          </div>
+          <div>
+            <Label className="text-xs text-muted-foreground">Qdrant Password (optional)</Label>
+            <Input
+              type="password"
+              value={draftConfig.qdrantPassword || ''}
+              onChange={(e) => handleConfigFieldChange('qdrantPassword', e.target.value)}
+              placeholder="Password"
+            />
+          </div>
+        </>
+      )}
+
+      {configError && (
+        <div className="text-xs text-red-600">
+          {configError}
+        </div>
+      )}
+
+      <div className="flex justify-end">
+        <Button onClick={() => saveConfig(draftConfig)} disabled={isSavingConfig}>
+          {isSavingConfig ? 'Saving...' : submitLabel}
+        </Button>
+      </div>
+      <div className="text-xs text-muted-foreground">
+        Settings are stored in this browser.
+      </div>
+    </div>
+  );
 
   useEffect(() => {
-    checkConnection();
-    fetchClasses();
-    fetchStats();
-    fetchDbType();
-    
-    // Load current database type
-    const currentDbType = getCurrentDbType();
-    setDbType(currentDbType);
-    
+    const initConfig = async () => {
+      const storedConfig = loadConfigFromStorage();
+      if (storedConfig) {
+        setConfig(storedConfig);
+        setDraftConfig(storedConfig);
+        setDbType(storedConfig.dbType);
+        const ok = await syncConfigToServer(storedConfig);
+        if (ok) {
+          setIsConfigReady(true);
+        } else {
+          setConfigError('Failed to load saved configuration. Please review and save again.');
+        }
+      } else {
+        const legacyType = localStorage.getItem('db-type');
+        if (legacyType === 'weaviate' || legacyType === 'qdrant') {
+          setDraftConfig({ ...DEFAULT_DB_CONFIG, dbType: legacyType });
+        }
+      }
+      setIsConfigLoading(false);
+    };
+
+    void initConfig();
+
     // Load theme from localStorage
     const savedTheme = localStorage.getItem('weaviate-manager-theme');
     if (savedTheme) {
@@ -86,26 +349,23 @@ export default function Home() {
     setRefreshInterval(savedInterval);
   }, []);
 
+  useEffect(() => {
+    if (!isConfigReady) return;
+    checkConnection();
+    fetchClasses();
+    fetchStats();
+  }, [isConfigReady]);
+
   // Auto-refresh effect
   useEffect(() => {
-    if (!autoRefresh || activeTab !== 'stats') return;
+    if (!isConfigReady || !autoRefresh || activeTab !== 'stats') return;
 
     const interval = setInterval(() => {
       fetchStats();
     }, refreshInterval * 1000);
 
     return () => clearInterval(interval);
-  }, [autoRefresh, refreshInterval, activeTab]);
-
-  const fetchDbType = async () => {
-    try {
-      const response = await fetch('/api/db/status');  // Assume new API route for status including type
-      const data = await response.json();
-      setDbType(data.dbType);
-    } catch (error) {
-      console.error('Error fetching DB type:', error);
-    }
-  };
+  }, [isConfigReady, autoRefresh, refreshInterval, activeTab]);
 
   const applyTheme = (newTheme: string) => {
     const root = window.document.documentElement;
@@ -133,44 +393,6 @@ export default function Home() {
   const handleRefreshIntervalChange = (seconds: number) => {
     setRefreshInterval(seconds);
     localStorage.setItem('weaviate-manager-refresh-interval', seconds.toString());
-  };
-
-  const handleDbTypeChange = async (newDbType: string) => {
-    if (newDbType === dbType) return;
-    
-    setIsDbSwitching(true);
-    try {
-      const response = await fetch('/api/db/switch', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ dbType: newDbType }),
-      });
-      
-      if (response.ok) {
-        setDbType(newDbType);
-        localStorage.setItem('db-type', newDbType);
-        
-        // Reset all data and refetch
-        setClasses([]);
-        setObjects([]);
-        setSelectedClass('');
-        setStats(null);
-        
-        // Refetch data with new database
-        await checkConnection();
-        await fetchClasses();
-        await fetchStats();
-      } else {
-        console.error('Failed to switch database');
-
-      }
-    } catch (error) {
-      console.error('Error switching database:', error);
-    } finally {
-      setIsDbSwitching(false);
-    }
   };
 
   const checkConnection = async () => {
@@ -478,6 +700,32 @@ export default function Home() {
     );
   };
 
+  if (isConfigLoading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-background">
+        <div className="text-sm text-muted-foreground">Loading configuration...</div>
+      </div>
+    );
+  }
+
+  if (!isConfigReady) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-background p-6">
+        <Card className="w-full max-w-2xl">
+          <CardHeader>
+            <CardTitle>Connect Your Database</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="text-sm text-muted-foreground">
+              Set your Weaviate and Qdrant endpoints to get started. You can update these anytime in Settings.
+            </div>
+            {renderConnectionForm('Save & Continue')}
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
   return (
     <div className="h-screen flex flex-col bg-background">
       {/* Compact Header */}
@@ -502,7 +750,16 @@ export default function Home() {
               <RotateCcw className="h-4 w-4 mr-1" />
               Refresh
             </Button>
-            <Dialog open={showSettingsModal} onOpenChange={setShowSettingsModal}>
+            <Dialog
+              open={showSettingsModal}
+              onOpenChange={(open) => {
+                setShowSettingsModal(open);
+                if (open) {
+                  setDraftConfig(config);
+                  setConfigError(null);
+                }
+              }}
+            >
               <DialogTrigger asChild>
                 <Button variant="ghost" size="sm">
                   <Settings className="h-4 w-4" />
@@ -514,35 +771,10 @@ export default function Home() {
                 </DialogHeader>
                 <div className="space-y-6">
                   <div>
-                    <Label className="text-sm font-medium">Database Type</Label>
-                    <div className="grid grid-cols-2 gap-2 mt-2">
-                      <Button
-                        variant={dbType === 'weaviate' ? 'default' : 'outline'}
-                        size="sm"
-                        onClick={() => handleDbTypeChange('weaviate')}
-                        disabled={isDbSwitching}
-                        className="flex items-center space-x-2"
-                      >
-                        <Database className="h-4 w-4" />
-                        <span>Weaviate</span>
-                      </Button>
-                      <Button
-                        variant={dbType === 'qdrant' ? 'default' : 'outline'}
-                        size="sm"
-                        onClick={() => handleDbTypeChange('qdrant')}
-                        disabled={isDbSwitching}
-                        className="flex items-center space-x-2"
-                      >
-                        <Server className="h-4 w-4" />
-                        <span>Qdrant</span>
-                      </Button>
+                    <Label className="text-sm font-medium">Connection Settings</Label>
+                    <div className="mt-2">
+                      {renderConnectionForm('Save Connection')}
                     </div>
-                    {isDbSwitching && (
-                      <div className="text-xs text-muted-foreground mt-2 flex items-center">
-                        <div className="animate-spin rounded-full h-3 w-3 border-b-2 border-current mr-2"></div>
-                        Switching database...
-                      </div>
-                    )}
                   </div>
                   
                   <div>
