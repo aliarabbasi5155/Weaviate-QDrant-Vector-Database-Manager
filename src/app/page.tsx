@@ -5,7 +5,8 @@ import {
   Database, Search, Settings, RotateCcw, BarChart3, 
   Trash2, Edit, Eye, MoreHorizontal, ChevronLeft, ChevronRight,
   ChevronsLeft, ChevronsRight, Maximize2, Activity, Server,
-  CheckCircle, AlertCircle, XCircle, Clock, Zap, Sun, Moon, Monitor
+  CheckCircle, AlertCircle, XCircle, Clock, Zap, Sun, Moon, Monitor,
+  PanelLeftClose, PanelLeftOpen
 } from 'lucide-react';
 import { DEFAULT_DB_CONFIG, type DbConfig, type DbType } from '@/lib/db-config';
 import { Button } from '@/components/ui/button';
@@ -58,6 +59,7 @@ export default function Home() {
   const [autoRefresh, setAutoRefresh] = useState(false);
   const [refreshInterval, setRefreshInterval] = useState(30);
   const [dbType, setDbType] = useState<DbType>('weaviate');
+  const [showSidebar, setShowSidebar] = useState(true);
   const [config, setConfig] = useState<DbConfig>(DEFAULT_DB_CONFIG);
   const [draftConfig, setDraftConfig] = useState<DbConfig>(DEFAULT_DB_CONFIG);
   const [isConfigReady, setIsConfigReady] = useState(false);
@@ -693,23 +695,20 @@ export default function Home() {
   };
 
   const getCellText = (value: unknown) => {
-    let text = '';
     if (value === null || value === undefined) {
-      text = '';
-    } else if (typeof value === 'string') {
-      text = value;
-    } else if (typeof value === 'number' || typeof value === 'boolean') {
-      text = String(value);
-    } else {
-      try {
-        text = JSON.stringify(value);
-      } catch {
-        text = String(value);
-      }
+      return '';
     }
-
-    const trimmed = text.length > 160 ? `${text.slice(0, 160)}...` : text;
-    return { text, trimmed };
+    if (typeof value === 'string') {
+      return value;
+    }
+    if (typeof value === 'number' || typeof value === 'boolean') {
+      return String(value);
+    }
+    try {
+      return JSON.stringify(value);
+    } catch {
+      return String(value);
+    }
   };
 
   const highlightSearchText = (text: string, searchTerm: string): React.JSX.Element => {
@@ -779,6 +778,14 @@ export default function Home() {
             </div>
           </div>
           <div className="flex items-center space-x-2">
+            <Button
+              onClick={() => setShowSidebar((prev) => !prev)}
+              variant="ghost"
+              size="sm"
+              title={showSidebar ? 'Hide classes' : 'Show classes'}
+            >
+              {showSidebar ? <PanelLeftClose className="h-4 w-4" /> : <PanelLeftOpen className="h-4 w-4" />}
+            </Button>
             <Button onClick={fetchStats} variant="ghost" size="sm">
               <RotateCcw className="h-4 w-4 mr-1" />
               Refresh
@@ -902,82 +909,84 @@ export default function Home() {
           <TabsContent value="browser" className="space-y-4">
             <div className="grid grid-cols-12 gap-4 h-[calc(100vh-200px)]">
               {/* Classes Sidebar - Compact */}
-              <div className="col-span-3">
-                <Card className="h-full">
-                  <CardHeader className="pb-3">
-                    <div className="flex items-center justify-between">
-                      <CardTitle className="text-lg">{dbType === 'weaviate' ? 'Classes' : 'Collections'}</CardTitle>
-                      <div className="flex space-x-1">
-                        <Button onClick={fetchClasses} size="sm" variant="ghost">
-                          <RotateCcw className="h-3 w-3" />
-                        </Button>
+              {showSidebar && (
+                <div className="col-span-3">
+                  <Card className="h-full">
+                    <CardHeader className="pb-3">
+                      <div className="flex items-center justify-between">
+                        <CardTitle className="text-lg">{dbType === 'weaviate' ? 'Classes' : 'Collections'}</CardTitle>
+                        <div className="flex space-x-1">
+                          <Button onClick={fetchClasses} size="sm" variant="ghost">
+                            <RotateCcw className="h-3 w-3" />
+                          </Button>
+                        </div>
                       </div>
-                    </div>
-                  </CardHeader>
-                  <CardContent className="py-0">
-                    <ScrollArea className="h-[calc(100vh-320px)]">
-                      <div className="space-y-1">
-                        {loading ? (
-                          [...Array(3)].map((_, i) => (
-                            <div key={i} className="h-8 bg-muted rounded animate-pulse" />
-                          ))
-                        ) : (
-                          classes.map((cls: DatabaseClass) => (
-                            <div key={cls.class} className="flex items-center justify-between">
-                              <Button
-                                onClick={() => handleClassSelect(cls.class)}
-                                variant={selectedClass === cls.class ? "default" : "ghost"}
-                                size="sm"
-                                className="flex-1 justify-start text-sm"
-                              >
-                                {cls.class}
-                              </Button>
-                              <DropdownMenu>
-                                <DropdownMenuTrigger asChild>
-                                  <Button variant="ghost" size="sm" className="h-8 w-8 p-0">
-                                    <MoreHorizontal className="h-3 w-3" />
-                                  </Button>
-                                </DropdownMenuTrigger>
-                                <DropdownMenuContent>
-                                  <DropdownMenuItem onClick={() => handleClassSelect(cls.class)}>
-                                    <Eye className="h-4 w-4 mr-2" />
-                                    View Objects
-                                  </DropdownMenuItem>
-                                  <AlertDialog>
-                                    <AlertDialogTrigger asChild>
-                                      <DropdownMenuItem onSelect={(e) => e.preventDefault()}>
-                                        <Trash2 className="h-4 w-4 mr-2" />
-                                        Delete {dbType === 'weaviate' ? 'Class' : 'Collection'}
-                                      </DropdownMenuItem>
-                                    </AlertDialogTrigger>
-                                    <AlertDialogContent>
-                                      <AlertDialogHeader>
-                                        <AlertDialogTitle>Delete {dbType === 'weaviate' ? 'Class' : 'Collection'}</AlertDialogTitle>
-                                        <AlertDialogDescription>
-                                          Are you sure you want to delete the &quot;{cls.class}&quot; {dbType === 'weaviate' ? 'class' : 'collection'}? This will permanently delete all objects in this {dbType === 'weaviate' ? 'class' : 'collection'}.
-                                        </AlertDialogDescription>
-                                      </AlertDialogHeader>
-                                      <AlertDialogFooter>
-                                        <AlertDialogCancel>Cancel</AlertDialogCancel>
-                                        <AlertDialogAction onClick={() => handleDeleteClass(cls.class)}>
-                                          Delete
-                                        </AlertDialogAction>
-                                      </AlertDialogFooter>
-                                    </AlertDialogContent>
-                                  </AlertDialog>
-                                </DropdownMenuContent>
-                              </DropdownMenu>
-                            </div>
-                          ))
-                        )}
-                      </div>
-                    </ScrollArea>
-                  </CardContent>
-                </Card>
-              </div>
+                    </CardHeader>
+                    <CardContent className="py-0">
+                      <ScrollArea className="h-[calc(100vh-320px)]">
+                        <div className="space-y-1">
+                          {loading ? (
+                            [...Array(3)].map((_, i) => (
+                              <div key={i} className="h-8 bg-muted rounded animate-pulse" />
+                            ))
+                          ) : (
+                            classes.map((cls: DatabaseClass) => (
+                              <div key={cls.class} className="flex items-center justify-between">
+                                <Button
+                                  onClick={() => handleClassSelect(cls.class)}
+                                  variant={selectedClass === cls.class ? "default" : "ghost"}
+                                  size="sm"
+                                  className="flex-1 justify-start text-sm"
+                                >
+                                  {cls.class}
+                                </Button>
+                                <DropdownMenu>
+                                  <DropdownMenuTrigger asChild>
+                                    <Button variant="ghost" size="sm" className="h-8 w-8 p-0">
+                                      <MoreHorizontal className="h-3 w-3" />
+                                    </Button>
+                                  </DropdownMenuTrigger>
+                                  <DropdownMenuContent>
+                                    <DropdownMenuItem onClick={() => handleClassSelect(cls.class)}>
+                                      <Eye className="h-4 w-4 mr-2" />
+                                      View Objects
+                                    </DropdownMenuItem>
+                                    <AlertDialog>
+                                      <AlertDialogTrigger asChild>
+                                        <DropdownMenuItem onSelect={(e) => e.preventDefault()}>
+                                          <Trash2 className="h-4 w-4 mr-2" />
+                                          Delete {dbType === 'weaviate' ? 'Class' : 'Collection'}
+                                        </DropdownMenuItem>
+                                      </AlertDialogTrigger>
+                                      <AlertDialogContent>
+                                        <AlertDialogHeader>
+                                          <AlertDialogTitle>Delete {dbType === 'weaviate' ? 'Class' : 'Collection'}</AlertDialogTitle>
+                                          <AlertDialogDescription>
+                                            Are you sure you want to delete the &quot;{cls.class}&quot; {dbType === 'weaviate' ? 'class' : 'collection'}? This will permanently delete all objects in this {dbType === 'weaviate' ? 'class' : 'collection'}.
+                                          </AlertDialogDescription>
+                                        </AlertDialogHeader>
+                                        <AlertDialogFooter>
+                                          <AlertDialogCancel>Cancel</AlertDialogCancel>
+                                          <AlertDialogAction onClick={() => handleDeleteClass(cls.class)}>
+                                            Delete
+                                          </AlertDialogAction>
+                                        </AlertDialogFooter>
+                                      </AlertDialogContent>
+                                    </AlertDialog>
+                                  </DropdownMenuContent>
+                                </DropdownMenu>
+                              </div>
+                            ))
+                          )}
+                        </div>
+                      </ScrollArea>
+                    </CardContent>
+                  </Card>
+                </div>
+              )}
 
               {/* Objects Panel - Enhanced */}
-              <div className="col-span-9">
+              <div className={showSidebar ? "col-span-9" : "col-span-12"}>
                 <Card className="h-full flex flex-col">
                   <CardHeader className="pb-3">
                     <div className="flex items-center justify-between">
@@ -1035,9 +1044,9 @@ export default function Home() {
                   <CardContent className="py-0 flex-1 flex flex-col">
                     {selectedClass ? (
                       <>
-                        <div className="flex-1 overflow-hidden">
-                          <ScrollArea className="h-[calc(100vh-430px)]">
-                            <Table>
+                        <div className="flex-1">
+                          <div className="h-[calc(100vh-430px)] overflow-auto">
+                            <Table className="min-w-max">
                               <TableHeader>
                                 <TableRow>
                                   <TableHead className="w-12">
@@ -1076,12 +1085,12 @@ export default function Home() {
                                       {obj.id?.slice(0, 8)}...
                                     </TableCell>
                                     {propertyColumns.map((prop) => {
-                                      const { text, trimmed } = getCellText(obj.properties?.[prop]);
-                                      const display = trimmed || '—';
+                                      const text = getCellText(obj.properties?.[prop]);
+                                      const display = text || '—';
                                       return (
-                                        <TableCell key={`${obj.id}-${prop}`} className="max-w-[240px]">
-                                          <div className="text-xs truncate" title={text}>
-                                            {searchQuery && trimmed
+                                        <TableCell key={`${obj.id}-${prop}`} className="min-w-40 align-top">
+                                          <div className="text-xs whitespace-pre-wrap break-words">
+                                            {searchQuery && text
                                               ? highlightSearchText(display, searchQuery)
                                               : display}
                                           </div>
@@ -1126,7 +1135,7 @@ export default function Home() {
                                 <p>{searchQuery ? 'No matching objects found' : 'No objects found'}</p>
                               </div>
                             )}
-                          </ScrollArea>
+                          </div>
                         </div>
                         
                         {/* Pagination Controls */}
