@@ -349,6 +349,7 @@ export default function Home() {
     const savedInterval = parseInt(localStorage.getItem('weaviate-manager-refresh-interval') || '30');
     setAutoRefresh(savedAutoRefresh);
     setRefreshInterval(savedInterval);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -677,21 +678,6 @@ export default function Home() {
       newSelection.add(objectId);
     }
     setSelectedObjects(newSelection);
-  };
-
-  const formatObjectProperties = (properties: Record<string, unknown>) => {
-    if (!properties) return 'No properties';
-    
-    const formatted = Object.entries(properties)
-      .map(([key, value]) => {
-        if (typeof value === 'string' && value.length > 100) {
-          return `${key}: "${value.substring(0, 100)}..."`;
-        }
-        return `${key}: ${JSON.stringify(value)}`;
-      })
-      .join('\n');
-    
-    return formatted || 'Empty object';
   };
 
   const getCellText = (value: unknown) => {

@@ -1,0 +1,9 @@
+services:
+  vector-db-manager:
+    build: .
+    container_name: vector-db-manager
+    ports:
+      - "4000:4000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
