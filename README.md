@@ -15,13 +15,21 @@ Vector DB Manager provides a comprehensive dashboard for managing vector databas
 
 ## Screenshots
 
-### Weaviate Manager Dashboard
+### Login Page
 
-![Weaviate Manager Dashboard](screenshots/weaviate-dashboard.png)
+![Login Page](images/login-page.png)
 
-### Qdrant Manager Dashboard
+### Main Dashboard
 
-![Qdrant Manager Dashboard](screenshots/qdrant-dashboard.png)
+![Main Page](images/main-page.png)
+
+### Data Browser
+
+![Data Browser](images/data-browser-page.png)
+
+### Edit Object Modal
+
+![Edit Object Modal](images/edit-object-modal.png)
 
 ## Installation
 
@@ -66,26 +74,42 @@ npm start
 
 ## Docker
 
-### Build
+### Using Docker Compose (Recommended)
+
+```bash
+docker compose up -d
+```
+
+To rebuild after changes:
+
+```bash
+docker compose up -d --build
+```
+
+### Manual Docker Build & Run
 
 ```bash
 docker build -t vector-db-manager .
 ```
 
-### Run
-
 ```bash
-docker run --rm -p 4000:4000 \
-  -e WEAVIATE_URL=http://localhost:8080 \
-  -e WEAVIATE_API_KEY=your-api-key-here \
-  -e QDRANT_URL=http://localhost:6333 \
-  -e QDRANT_API_KEY=your-api-key-here \
-  -e DATABASE_TYPE=weaviate \
+docker run -d -p 4000:4000 \
+  --add-host=host.docker.internal:host-gateway \
+  --name vector-db-manager \
   vector-db-manager
 ```
 
 The container listens on port `4000` by default.
 
-## Environment Variables
+### Connecting to Vector Databases
 
-No environment variables are required. Connection settings are managed in the UI and stored locally in your browser.
+When running in Docker, use `host.docker.internal` to connect to databases running on your host machine:
+
+- **Weaviate**: `http://host.docker.internal:8080`
+- **Qdrant**: `http://host.docker.internal:6333`
+
+Configure these URLs in the Settings panel within the application.
+
+## Configuration
+
+No environment variables are required. Connection settings (URLs, API keys, credentials) are managed in the UI and stored locally in your browser's localStorage.
